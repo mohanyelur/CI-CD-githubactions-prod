@@ -1,24 +1,45 @@
-name: CI
+name: CI-CD
 
 on:
   push:
-    branches: ["main"]
+    branches:
+      - main
+    paths:
+      - "app/**"
+      - ".github/workflows/ci.yml"
+      - "sonar-project.properties"
   pull_request:
-    branches: ["main"]
+    branches:
+      - main
+    paths:
+      - "app/**"
+      - ".github/workflows/ci.yml"
+      - "sonar-project.properties"
+  workflow_dispatch:
+
+# Prevent overlapping production image updates to the GitOps manifest.
+concurrency:
+  group: devops-app-main
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  test-and-build:
-    name: Test application and build container
+  build-test-scan:
+    name: Test, scan and build application image
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -34,9 +55,158 @@ jobs:
         working-directory: app
         run: python -m pytest -q
 
-      - name: Build Docker image
-        run: docker build -t devops-app:ci ./app
+      # Optional: enable after creating a SonarQube Server/Cloud project.
+      # Add SONAR_ENABLED=true and SONAR_HOST_URL as repository variables,
+      # and SONAR_TOKEN as a repository secret.
+      - name: SonarQube analysis (optional)
+        if: ${{ vars.SONAR_ENABLED == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        uses: SonarSource/sonarqube-scan-action@v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+        with:
+          args: >
+            -Dsonar.qualitygate.wait=true
 
-# Next: add SonarQube Quality Gate, Trivy scans, GitHub OIDC,
-# ECR publishing and the GitOps image-tag update.
-# Never commit credentials to this workflow.
+      - name: Scan repository with Trivy
+        uses: aquasecurity/trivy-action@0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Build Docker image
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: docker build -t "devops-app:${IMAGE_TAG}" ./app
+
+      - name: Scan Docker image with Trivy
+        uses: aquasecurity/trivy-action@0.36.0
+        with:
+          scan-type: image
+          image-ref: devops-app:${{ github.sha }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Save scanned image for the publish job
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: docker save "devops-app:${IMAGE_TAG}" --output devops-app-image.tar
+
+      - name: Upload scanned image
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: devops-app-image
+          path: devops-app-image.tar
+          retention-days: 1
+          compression-level: 0
+
+  publish-and-update-gitops:
+    name: Publish image to ECR and update GitOps
+    needs: build-test-scan
+    if: >-
+      ${{
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+        github.ref == 'refs/heads/main' &&
+        vars.AWS_ROLE_TO_ASSUME != ''
+      }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: write
+
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Download scanned Docker image
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: devops-app-image
+          path: /tmp/devops-app-image
+
+      - name: Load scanned Docker image
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: docker load --input /tmp/devops-app-image/devops-app-image.tar
+
+      - name: Configure AWS credentials using GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_TO_ASSUME }}
+          aws-region: us-east-1
+          role-session-name: GitHubActions-${{ github.run_id }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Push immutable image to ECR
+        id: publish-image
+        env:
+          ECR_REPOSITORY: ci-cd-githubactions-prod-dev-app
+          IMAGE_TAG: ${{ github.sha }}
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          IMAGE_URI="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
+          echo "image_uri=${IMAGE_URI}" >> "${GITHUB_OUTPUT}"
+
+          # ECR tags are immutable. Reuse the image if a previous run of
+          # this exact commit already pushed it (for example, after a retry).
+          if aws ecr describe-images             --repository-name "${ECR_REPOSITORY}"             --image-ids imageTag="${IMAGE_TAG}"             --region us-east-1 >/dev/null 2>&1; then
+            echo "Image tag already exists in ECR; reusing ${IMAGE_URI}"
+          else
+            docker tag "devops-app:${IMAGE_TAG}" "${IMAGE_URI}"
+            docker push "${IMAGE_URI}"
+          fi
+
+      - name: Update GitOps image and commit to main
+        env:
+          IMAGE_URI: ${{ steps.publish-image.outputs.image_uri }}
+        run: |
+          git fetch origin main
+          git checkout -B main origin/main
+
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          manifest = Path("gitops/apps/devops-app/deployment.yaml")
+          image_uri = os.environ["IMAGE_URI"]
+          lines = manifest.read_text(encoding="utf-8").splitlines()
+          matches = [
+              index for index, line in enumerate(lines)
+              if line.lstrip().startswith("image:")
+          ]
+
+          if len(matches) != 1:
+              raise SystemExit(
+                  f"Expected exactly one container image in {manifest}, found {len(matches)}"
+              )
+
+          index = matches[0]
+          indentation = lines[index][:len(lines[index]) - len(lines[index].lstrip())]
+          lines[index] = f"{indentation}image: {image_uri}"
+          manifest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+          git diff --check
+
+          if git diff --quiet -- gitops/apps/devops-app/deployment.yaml; then
+            echo "GitOps manifest already references this image."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add gitops/apps/devops-app/deployment.yaml
+            git commit -m "chore(gitops): deploy ${GITHUB_SHA::7}"
+            git push origin main
+          fi
+
+# The GitOps-only commit does not retrigger this workflow because gitops/**
+# is deliberately excluded from the push path filters.
