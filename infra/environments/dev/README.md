@@ -4,28 +4,23 @@ This is the main Terraform root module for the development AWS environment.
 
 ## Remote backend
 
-The backend uses the S3 bucket created by the separate bootstrap stack:
-
 - Bucket: ci-cd-githubactions-prod-tfstate-791359099345-us-east-1
 - State key: dev/terraform.tfstate
 - Region: us-east-1
 - Encryption: enabled
 - Locking: S3 native lockfile (use_lockfile = true)
 
-Backend configuration does not support Terraform input variables, so the bucket/key/region are written directly in backend.tf.
+## Implemented infrastructure
 
-## Current implementation
-
-The first infrastructure layer creates:
-- One VPC (10.20.0.0/16)
+- VPC 10.20.0.0/16
 - Public and private subnets in two Availability Zones
-- Internet Gateway and public route table
-- One NAT Gateway and private route table for outbound access from private subnets
-- Kubernetes subnet discovery tags for the planned EKS cluster
+- Internet Gateway and route tables
+- One NAT Gateway for private-subnet outbound access (lab cost-saving design, not multi-AZ HA)
+- EKS cluster IAM role
+- EKS worker-node IAM role and required baseline policies
+- ECR application repository with immutable tags, scan-on-push and lifecycle retention
 
-The single NAT Gateway is a learning/lab cost-saving design. It is not multi-AZ highly available; for production, use one NAT Gateway per Availability Zone or evaluate VPC endpoints and other egress designs.
-
-## Run from Git Bash
+## Run
 
 From this directory:
 
@@ -36,19 +31,26 @@ terraform validate
 terraform plan
 ```
 
-Review the plan before applying. It should show VPC networking resources only; EKS, ECR and IAM will be added in later steps.
+Review the plan before apply. This step adds IAM roles/policies and ECR. It does not create the EKS cluster yet.
 
-To create the VPC after reviewing the plan:
+Apply only after reviewing the proposed resources:
 
 ```bash
 terraform apply
 ```
 
-Use Terraform outputs to verify the created VPC and subnet IDs. Do not use AWS CLI to create infrastructure.
+Get useful resource values:
 
-## Important
+```bash
+terraform output
+```
 
-- Do not run this stack until the bootstrap S3 bucket exists.
-- Do not delete the bootstrap bucket or its local state.
-- NAT Gateway, EKS, EC2, load balancer and data transfer resources can incur charges.
-- Keep Terraform state and credentials out of Git.
+## IAM note
+
+The initial worker-node role includes the VPC CNI managed policy to keep the learning setup straightforward. A hardened production design should move those permissions to a dedicated IRSA or EKS Pod Identity role for the VPC CNI add-on. The node role has ECR pull access scoped to this project's repository, with only the authorization-token action using Resource "*".
+
+## ECR note
+
+Image tags are immutable. Use a commit SHA or another unique build identifier, not the mutable latest tag. The lifecycle policy retains the 20 most recent tagged images; validate retention requirements before using it for a production registry.
+
+Do not commit Terraform state, credentials or secret values.
