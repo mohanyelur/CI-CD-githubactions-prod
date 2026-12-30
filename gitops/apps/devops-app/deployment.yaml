@@ -17,8 +17,7 @@ spec:
     spec:
       containers:
         - name: devops-app
-          # Replace this placeholder with an immutable ECR image URI before deployment.
-          image: ACCOUNT_ID.dkr.ecr.ap-south-1.amazonaws.com/devops-app:REPLACE_WITH_GIT_SHA
+          image: 791359099345.dkr.ecr.us-east-1.amazonaws.com/ci-cd-githubactions-prod-dev-app:manual-20261230150639
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
