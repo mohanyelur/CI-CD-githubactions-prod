@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    name: Test application and build container
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: app/requirements*.txt
+
+      - name: Install dependencies
+        working-directory: app
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Run unit tests
+        working-directory: app
+        run: pytest -q
+
+      - name: Build Docker image
+        run: docker build -t devops-app:ci ./app
+
+# Next: add SonarQube Quality Gate, Trivy scans, GitHub OIDC,
+# ECR publishing and the GitOps image-tag update.
+# Never commit credentials to this workflow.
