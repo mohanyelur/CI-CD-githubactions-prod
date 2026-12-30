@@ -101,3 +101,10 @@ terraform apply
 ```
 
 After the apply completes, rerun the GitHub Actions workflow on `main`. Keep the exact repository and main-branch restriction; do not replace it with a wildcard.
+
+
+## ECR manifest HEAD 403 during Docker push
+
+If the image layers upload but Docker fails on a registry manifest HEAD request with `403 Forbidden`, ensure the GitHub Actions ECR policy includes `ecr:BatchGetImage`, scoped to the project's ECR repository ARN. Some Docker/containerd push flows perform a manifest lookup before finalizing the push. AWS's documented least-privilege ECR push policy includes this action.
+
+The Terraform policy in `github-actions-oidc.tf` grants `ecr:BatchGetImage` only on the application repository. It does not grant pull access to other repositories.
