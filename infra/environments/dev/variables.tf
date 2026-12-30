@@ -38,3 +38,43 @@ variable "enable_nat_gateway" {
   type        = bool
   default     = true
 }
+
+variable "kubernetes_version" {
+  description = "Amazon EKS Kubernetes version for the cluster."
+  type        = string
+  default     = "1.37"
+}
+
+variable "cluster_endpoint_public_access_cidrs" {
+  description = "Public IPv4 CIDR blocks allowed to reach the EKS public API endpoint. Set your own public IP with /32 in terraform.tfvars."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.cluster_endpoint_public_access_cidrs) > 0
+    error_message = "Set at least one trusted public IP CIDR, preferably your current IPv4 address with /32."
+  }
+}
+
+variable "eks_node_instance_type" {
+  description = "EC2 instance type used by the EKS managed node group."
+  type        = string
+  default     = "t3.medium"
+}
+
+variable "eks_node_desired_size" {
+  description = "Desired number of EKS worker nodes."
+  type        = number
+  default     = 2
+}
+
+variable "eks_node_min_size" {
+  description = "Minimum number of EKS worker nodes."
+  type        = number
+  default     = 1
+}
+
+variable "eks_node_max_size" {
+  description = "Maximum number of EKS worker nodes."
+  type        = number
+  default     = 3
+}

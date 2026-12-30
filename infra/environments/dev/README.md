@@ -16,9 +16,26 @@ This is the main Terraform root module for the development AWS environment.
 - Public and private subnets in two Availability Zones
 - Internet Gateway and route tables
 - One NAT Gateway for private-subnet outbound access (lab cost-saving design, not multi-AZ HA)
-- EKS cluster IAM role
-- EKS worker-node IAM role and required baseline policies
+- EKS cluster IAM role and managed worker-node IAM role
 - ECR application repository with immutable tags, scan-on-push and lifecycle retention
+- EKS control plane running Kubernetes 1.37
+- Managed node group using two t3.medium nodes by default in private subnets
+- EKS API public endpoint restricted to the CIDRs supplied in terraform.tfvars; private endpoint enabled
+- EKS control-plane logs sent to CloudWatch Logs with seven-day retention
+
+## Configure your EKS API access CIDR
+
+The cluster API endpoint is public and private. For safety, Terraform requires an explicit allow-list. Find your current public IPv4 address using a browser or your trusted network tool, then use that address with /32.
+
+Create a local file named terraform.tfvars in this directory (it is ignored by Git):
+
+```hcl
+cluster_endpoint_public_access_cidrs = ["YOUR_PUBLIC_IPV4/32"]
+```
+
+Replace the placeholder with your real address. The documentation-only sample 198.51.100.25/32 will not allow your computer unless that is actually your public IP.
+
+If your internet provider changes your public IP, update this value and apply the Terraform change.
 
 ## Run
 
@@ -31,26 +48,25 @@ terraform validate
 terraform plan
 ```
 
-Review the plan before apply. This step adds IAM roles/policies and ECR. It does not create the EKS cluster yet.
+Review the plan. It should add an EKS control plane, managed node group and CloudWatch log group, and add the AmazonEC2ContainerRegistryPullOnly policy attachment for the worker role. It should not replace the existing VPC, NAT Gateway, IAM roles or ECR repository.
 
-Apply only after reviewing the proposed resources:
+Apply only after reviewing:
 
 ```bash
 terraform apply
 ```
 
-Get useful resource values:
+The EKS cluster and managed node group can take several minutes to become ACTIVE/ready. Check Terraform outputs after apply.
 
-```bash
-terraform output
-```
+## Cost and availability notes
+
+- EKS cluster management, EC2 worker nodes, NAT Gateway, CloudWatch Logs and storage incur charges.
+- The learning node group defaults to two t3.medium on-demand nodes. You can set desired_size to one for a lower-cost lab, but two nodes are better for observing scheduling and availability.
+- One NAT Gateway is not highly available across both Availability Zones.
+- Public EKS API access is limited to your IP CIDR. Keep this list narrow and update it when your public IP changes.
 
 ## IAM note
 
-The initial worker-node role includes the VPC CNI managed policy to keep the learning setup straightforward. A hardened production design should move those permissions to a dedicated IRSA or EKS Pod Identity role for the VPC CNI add-on. The node role has ECR pull access scoped to this project's repository, with only the authorization-token action using Resource "*".
+The initial node role attaches VPC CNI permissions for learning simplicity. AWS recommends assigning VPC CNI permissions to a separate role associated with the aws-node service account for a more secure production configuration.
 
-## ECR note
-
-Image tags are immutable. Use a commit SHA or another unique build identifier, not the mutable latest tag. The lifecycle policy retains the 20 most recent tagged images; validate retention requirements before using it for a production registry.
-
-Do not commit Terraform state, credentials or secret values.
+Do not commit Terraform state, terraform.tfvars, credentials or secret values.
