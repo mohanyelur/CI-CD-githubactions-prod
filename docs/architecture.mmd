@@ -1,0 +1,18 @@
+flowchart TD
+  Dev[Developer] --> GitHub[GitHub application repository]
+  GitHub --> CI[GitHub Actions CI]
+  CI --> Test[Build, unit test, quality and security scans]
+  Test --> ECR[Amazon ECR immutable image]
+  CI --> GitOps[GitOps configuration update]
+  GitOps --> Argo[Argo CD]
+  ECR --> EKS[Amazon EKS]
+  Argo --> EKS
+  EKS --> App[Application Pods]
+  Vault[HashiCorp Vault] --> ESO[External Secrets Operator]
+  ESO --> K8sSecret[Kubernetes Secret]
+  K8sSecret --> App
+  EKS --> Prom[Prometheus]
+  Prom --> Grafana[Grafana and Alertmanager]
+  TF[Terraform] --> AWS[AWS VPC, IAM, EKS and ECR]
+  AWS --> EKS
+  AWS --> ECR

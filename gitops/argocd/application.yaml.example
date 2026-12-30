@@ -1,0 +1,24 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: devops-app
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/mohanyelur/CI-CD-githubactions-prod.git
+    targetRevision: main
+    path: gitops/apps/devops-app
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: devops-app
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+# Before applying:
+# 1. Replace the image placeholder in Deployment with a real ECR image.
+# 2. Confirm EKS nodes can pull from ECR.
+# 3. Review automated prune/self-heal behavior.
