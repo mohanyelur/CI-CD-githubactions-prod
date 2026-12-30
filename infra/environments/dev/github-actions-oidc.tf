@@ -35,7 +35,7 @@ data "aws_iam_policy_document" "github_actions_assume_role" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:mohanyelur/CI-CD-githubactions-prod:ref:refs/heads/main"]
+      values   = ["repo:mohanyelur@85927187/CI-CD-githubactions-prod@1517876697:ref:refs/heads/main"]
     }
   }
 }

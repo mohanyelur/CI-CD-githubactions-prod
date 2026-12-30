@@ -71,3 +71,33 @@ The workflow will use `aws-actions/configure-aws-credentials` with `id-token: wr
 - Keep the role policy small and review it when workflow responsibilities change.
 - Protect the main branch with pull requests and required CI checks.
 - The Terraform state contains IAM configuration and must remain private.
+
+
+## Immutable GitHub subject claim (repositories created after July 15, 2026)
+
+This repository was created on December 30, 2026, so GitHub uses immutable OIDC subject claims for it. The trusted subject must include the immutable owner and repository IDs:
+
+```text
+repo:mohanyelur@85927187/CI-CD-githubactions-prod@1517876697:ref:refs/heads/main
+```
+
+The legacy name-only subject does not match this repository's token and causes `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
+
+After merging the trust-policy update, run Terraform from `infra/environments/dev`:
+
+```bash
+terraform init
+terraform fmt -recursive
+terraform validate
+terraform plan
+```
+
+The expected change is an in-place update to the GitHub Actions IAM role trust policy; the role, OIDC provider, ECR repository, VPC and EKS cluster should not be replaced.
+
+Then apply:
+
+```bash
+terraform apply
+```
+
+After the apply completes, rerun the GitHub Actions workflow on `main`. Keep the exact repository and main-branch restriction; do not replace it with a wildcard.
