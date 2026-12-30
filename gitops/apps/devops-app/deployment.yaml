@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: devops-app
-          image: 791359099345.dkr.ecr.us-east-1.amazonaws.com/ci-cd-githubactions-prod-dev-app:manual-20261230150639
+          image: 791359099345.dkr.ecr.us-east-1.amazonaws.com/ci-cd-githubactions-prod-dev-app:429c4e674896ff7013f549d531148a8cfb669ec8
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
