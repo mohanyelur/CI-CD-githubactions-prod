@@ -52,12 +52,17 @@ resource "aws_iam_role_policy_attachment" "eks_worker_node_policy" {
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AmazonEKSWorkerNodePolicy"
 }
 
-# This policy is attached to the node role for the initial learning setup.
-# A production design should move VPC CNI permissions to a dedicated
-# EKS Pod Identity or IRSA role for the aws-node service account.
+# Learning setup: attach CNI permissions to the node role.
+# Harden later by moving these permissions to a dedicated IRSA or
+# EKS Pod Identity role for the aws-node service account.
 resource "aws_iam_role_policy_attachment" "eks_cni_policy" {
   role       = aws_iam_role.eks_nodes.name
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AmazonEKS_CNI_Policy"
+}
+
+resource "aws_iam_role_policy_attachment" "eks_ecr_pull_only" {
+  role       = aws_iam_role.eks_nodes.name
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly"
 }
 
 data "aws_iam_policy_document" "eks_nodes_ecr_pull" {
